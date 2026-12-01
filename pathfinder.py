@@ -8,9 +8,9 @@ import random
 width = 1280
 length = 600
 differ = 20
-max = 4000
+max = 1000
 
-class drone:
+class drone(pygame.sprite.Sprite):
     blacklistZone = []
     tempBlacklistZone = []
     def updateBlacklistZone():
@@ -30,32 +30,25 @@ class drone:
             if (val.get("xMin") <= vec2.x <= val.get("xMax") and val.get("yMin") <= vec2.y <= val.get("yMax")): return True
         for val in drone.tempBlacklistZone:
             if (val.get("xMin") <= vec2.x <= val.get("xMax") and val.get("yMin") <= vec2.y <= val.get("yMax")): return True
-        return False #not (0 <= vec2.x <= width and 0 <= vec2.y <= length)
+        return not (0 <= vec2.x <= width and 0 <= vec2.y <= length)
 
 
     def __init__(self):
+        super().__init__()
         self.size = pygame.Vector2(60, 60)
         self.image = pygame.transform.scale(pygame.image.load("rienriengoaway.png").convert_alpha(), (self.size.x, self.size.y)) 
         self.status = "Idle"
-        self.position = pygame.Vector2(640, 300)
+        self.objName = "enemy"
+        drone.dragable = False
         self.rotation = 0 # we use this to figure out where rien is looking aka the direction he's moving and stuff
-        self.target = pygame.Vector2(self.position.x, self.position.y)
         self.ticks = 0
+        self.rect = self.image.get_rect()
+        self.rect.x = 10
+        self.rect.y = 80
+        self.target = pygame.Vector2(self.rect.centerx, self.rect.centery)
         self.cachingSystem = {}
-        self.truePath = []
-
-    def updateRect(self):
-    
-    def collisions(self):
-        for value in mapHandler.objects:
-                touch = pygame.sprite.spritecollide(self, mapHandler.mapCols, False)
-                for block in touch:
-                    if (block.objName == "wall"):
-                        if (value.rect.top > block.rect.centery - (block.rect.height/2)) and (block.rect.right - 1 > value.rect.centerx > block.rect.left + 1): value.rect.top = block.rect.bottom
-                        elif (value.rect.bottom < block.rect.centery + (block.rect.height/2)) and (block.rect.right - 1 > value.rect.centerx > block.rect.left + 1):  value.rect.bottom = block.rect.top
-                        elif (value.rect.right < block.rect.centerx + (block.rect.width/2)) and (block.rect.bottom - 1 > value.rect.centery > block.rect.top + 1):  value.rect.right = block.rect.left
-                        elif (value.rect.left > block.rect.centerx - (block.rect.width/2)) and (block.rect.bottom - 1 > value.rect.centery > block.rect.top + 1):  value.rect.left = block.rect.right
-        
+        self.truePath = []    
+        self.resetCount = 0
     
     def displayPaths(self, surface):
         if self.status == "Idle":
@@ -75,28 +68,28 @@ class drone:
                     return pygame.Vector2(i+(differ/2), j+(differ/2))
         return vec2
           
-
     def tickMove(self): # special function marked with "tick[NAME]" used to run everything parallel as i am working on figuring out proper coroutines
         if (self.status == "Moving"):
             if (len(self.truePath) > 0):
                 next = self.truePath[0]
-                if ((next - (self.position + self.size/2)).length() > 0):
-                    self.position = self.position + (next - (self.position + self.size/2)).normalize()
+                if ((next - self.rect.center).length() > 0):
+                    self.rect.center = self.rect.center + (next - self.rect.center).normalize()
                 print("moved", next)
-                hibye1 = 2
-                if (next.x - hibye1 <= (self.position.x + self.size.x/2) <= next.x + hibye1 and next.y - hibye1 <= (self.position.y + self.size.y/2) <= next.y + hibye1): 
-                #if (next.x == self.position.x and next.y == self.position.y): 
+                hibye1 = 30
+                if (next.x - hibye1 <= self.rect.centerx <= next.x + hibye1 and next.y - hibye1 <= self.rect.centery <= next.y + hibye1): 
                     del self.truePath[0]
             else:
-                self.target = self.position
+                self.target = self.rect.center
                 self.status = "Idle"
                 print("done moving")
+                if self.resetCount > 0: self.resetCount = self.resetCount - 1
+                self.toNode()
 
     def buildNewPath(self, target): #reminder that target should be a Vector2
         self.burnDOWN(target)
 
         drone.updateBlacklistZone()
-        startVec = self.findCenter(pygame.Vector2(self.position.x + self.size.x/2, self.position.y + self.size.y/2))
+        startVec = self.findCenter(pygame.Vector2(self.rect.centerx, self.rect.centery))
         endVec = self.findCenter(pygame.Vector2(target.x, target.y))
         
         self.cachingSystem[f"({startVec.x}, {startVec.y})"] = {"name": f"A20", "position": startVec, "success": False, "locked": False}
@@ -112,7 +105,7 @@ class drone:
             elif pulled[0] == "S": first = f"{first}N20"
             elif pulled[0] == "W": first = f"{first}E20"
 
-        lastPos = pygame.Vector2(self.position.x + self.size.x/2, self.position.y + self.size.y/2)
+        lastPos = pygame.Vector2(self.rect.centerx, self.rect.centery)
         for i in range(0, len(first)-2, 3):
             pulled = first[i:i+3]
             if pulled[0] == "N": lastPos = lastPos + pygame.Vector2(0, -differ)
@@ -143,8 +136,14 @@ class drone:
         self.buildNewPath(pygame.Vector2(node.x+30, node.y+30))
     
     def tickFind(self):  # special function marked with "tick[NAME]" used to run everything parallel as i am working on figuring out proper coroutines
-        if (self.ticks >= max): self.burnDOWN(self.position)
-        if (self.status == "Idle" and self.target != self.position and self.ticks <= max):
+        if (self.ticks >= max): 
+            self.burnDOWN(self.rect.center)
+            self.resetCount = self.resetCount + 1
+            if (self.resetCount == 2):
+                self.resetCount = 0
+                self.rect.center = (10, 60)
+            self.toNode()
+        if (self.status == "Idle" and self.target != self.rect.center and self.ticks <= max):
             discovery = {}
             safe = True
             for key, val in self.cachingSystem.items():
@@ -172,3 +171,7 @@ class drone:
                                 print("blacklisted")
                 self.cachingSystem[key]["locked"] = True
             self.cachingSystem = self.cachingSystem | discovery
+
+
+    def murderTime(self, plrPosVec2):
+        self.buildNewPath(plrPosVec2)
